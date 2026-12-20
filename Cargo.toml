@@ -1,6 +1,6 @@
 [package]
 name = "sdoppia"
-version = "0.9.4"
+version = "0.9.5"
 edition = "2024"
 # Edition 2024 is the floor, not a preference: it is what determines the
 # minimum compiler, so stating it separately only makes the requirement visible.
