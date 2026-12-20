@@ -5,6 +5,15 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- The identity refresh added in 0.9.3 now has an index on `(dev, ino)`.
+  Without it the lookup scanned the whole table for every cached file, so a
+  rescan after a device renumber cost time quadratic in the size of the
+  library.
+
 ## [0.9.3] — 2026-12-20
 
 ### Fixed

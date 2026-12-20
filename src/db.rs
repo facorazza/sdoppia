@@ -1085,4 +1085,37 @@ mod tests {
         assert_eq!(row.get::<i64, _>(2), 1, "one linked path");
         assert_eq!(row.get::<i64, _>(3), 3, "three distinct objects");
     }
+
+    /// A device renumber refreshes every path sharing the stale identity. If
+    /// that lookup scans the table, rescans cost O(files × rows) on a large
+    /// library, so the migration has to put an index behind `(dev, ino)`.
+    #[tokio::test]
+    async fn identity_refresh_lookup_uses_an_index() {
+        let dir = tempfile::tempdir().unwrap();
+        let options = SqliteConnectOptions::new()
+            .filename(dir.path().join("identity.db"))
+            .create_if_missing(true);
+        let pool = SqlitePool::connect_with(options).await.unwrap();
+        MIGRATOR.run(&pool).await.unwrap();
+
+        let rows = sqlx::query(
+            "EXPLAIN QUERY PLAN UPDATE hashes SET dev = ?, ino = ? WHERE dev = ? AND ino = ?",
+        )
+        .bind(1i64)
+        .bind(2i64)
+        .bind(3i64)
+        .bind(4i64)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+
+        let details: Vec<String> = rows
+            .iter()
+            .map(|row| row.get::<String, _>("detail"))
+            .collect();
+        assert!(
+            details.iter().any(|d| d.contains("idx_identity")),
+            "identity refresh must use idx_identity, got {details:?}"
+        );
+    }
 }
