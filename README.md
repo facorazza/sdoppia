@@ -205,34 +205,40 @@ into a number.
 ## Links, copies and wasted space
 
 A path on disk and the bytes it points at are not the same thing, so `sdoppia`
-keeps them apart: paths are stored exactly as you asked for them, and each file
-is also identified by its `(device, inode)` pair.
+keeps them apart: paths are stored as absolute paths without resolving symbolic
+links, and each file is also identified by its `(device, inode)` pair.
 
 - **Copies** are distinct filesystem objects. Removing every copy but one is
   what "wasted space" measures.
-- **Links** — symbolic links and hard links alike — point at an object that is
-  already counted. Removing a link frees nothing, so it is listed separately and
-  never contributes to the wasted-space total.
+- **Links** — hard links, and symbolic links that are followed — point at an
+  object that is already counted. Removing a link frees nothing, so it is
+  listed separately and never contributes to the wasted-space total.
 - A file and its own links are therefore **not** a duplicate group. You need two
   separate objects with the same content before anything is reported.
 
-Paths are stored as scanned, without resolving symbolic links, so scanning
-through a symlinked directory reports paths under the name you typed. That also
-means the same object reached by two different routes is stored twice and
-recognized as one object rather than one of the rows being dropped.
+Nested symbolic links are skipped unless `--follow-links` is passed; a symbolic
+link given as a scan path itself is traversed. Because symbolic links are not
+resolved when paths are stored, scanning through a symlinked directory reports
+paths under the name you typed. That also means the same object reached by two
+different routes is stored twice and recognized as one object rather than one
+of the rows being dropped.
 
 Hard-link detection relies on inode data. Unix exposes it through `std`, and on
 Windows the volume serial number and file index are read from a
-`BY_HANDLE_FILE_INFORMATION`. Where the filesystem reports no index — FAT and
-exFAT synthesize one, and a synthesized value can move — identity falls back to
-the path, and hard links on such a volume may be reported as duplicates.
+`BY_HANDLE_FILE_INFORMATION`. Where the filesystem reports no index, identity
+falls back to the path and hard links cannot be detected. FAT and exFAT
+synthesize an index that can move; a moved index makes the same file look like a
+different object between scans, so hard links on such a volume may be
+misreported.
 
-Identity is refreshed whenever a rescan finds it stale. A device renumber moves
-every path of the object at once, including links outside the scanned root; a
-changed inode is a replaced file and only moves its own row. A volume mounted
-again can report a different device number, and without that refresh a hard
-link created after the change would be stored with the new number while the
-original kept the old one — the same object counted as two copies.
+Identity is refreshed whenever a rescan finds it stale. On Unix a device
+renumber moves every path of the object at once, including links outside the
+scanned root; a changed inode is a replaced file and only moves its own row. On
+Windows the device is a volume serial, so a change means the file is on another
+volume and only the visited path is updated. A volume mounted again can report
+a different device number, and without that refresh a hard link created after
+the change would be stored with the new number while the original kept the old
+one — the same object counted as two copies.
 
 ## How it works
 
@@ -302,10 +308,11 @@ sdoppia scan ~/Documents --prune
 Three behaviors are deliberate. Each costs something, and none of them loses
 data.
 
-A scan reports the paths it could not read and carries on rather than failing:
-one unreadable directory should not abandon a scan of everything else. Entries
-beneath it are left alone rather than pruned, since "could not read" is not the
-same as "gone".
+A scan reports directory entries it could not visit and carries on rather than
+failing: one unreadable directory should not abandon a scan of everything else.
+Entries beneath it are left alone rather than pruned, since "could not read" is
+not the same as "gone". A listed file whose metadata cannot be read fails the
+scan instead of being silently dropped.
 
 Paths are compared byte for byte. That is what keeps filenames SQLite would
 otherwise treat as text distinguishable, and it lets `--prune` scope a root with
