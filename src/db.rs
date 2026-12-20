@@ -504,12 +504,37 @@ pub async fn filter_files(
                         if (file.dev != 0 || file.ino != 0)
                             && (file.dev != stored_dev || file.ino != stored_ino)
                         {
-                            sqlx::query("UPDATE hashes SET dev = ?, ino = ? WHERE path = ?")
+                            // A new device number moves every path of the object
+                            // with it. Rewriting only the visited path leaves its
+                            // links -- possibly outside this scan's roots -- on
+                            // the old number and splits one object into two
+                            // copies. A changed inode is a replaced file instead,
+                            // so its other links still point at the old object
+                            // and stay put. On Windows the device is a volume
+                            // serial, where a change means another volume.
+                            if cfg!(unix)
+                                && file.dev != 0
+                                && stored_ino != 0
+                                && file.ino == stored_ino
+                                && file.dev != stored_dev
+                            {
+                                sqlx::query(
+                                    "UPDATE hashes SET dev = ?, ino = ? WHERE dev = ? AND ino = ?",
+                                )
                                 .bind(file.dev)
                                 .bind(file.ino)
-                                .bind(path_bytes(&file.absolute_path))
+                                .bind(stored_dev)
+                                .bind(stored_ino)
                                 .execute(&pool)
                                 .await?;
+                            } else {
+                                sqlx::query("UPDATE hashes SET dev = ?, ino = ? WHERE path = ?")
+                                    .bind(file.dev)
+                                    .bind(file.ino)
+                                    .bind(path_bytes(&file.absolute_path))
+                                    .execute(&pool)
+                                    .await?;
+                            }
                         }
                         cached_count += 1;
                         continue;

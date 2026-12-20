@@ -667,6 +667,73 @@ async fn rescan_refreshes_a_changed_identity() {
     );
 }
 
+/// The refresh has to move every path of the object, not just the one being
+/// rescanned: a hard link outside the scanned root shares the stale number, and
+/// updating one side alone splits one object into two copies.
+#[cfg(unix)]
+#[tokio::test]
+async fn rescan_moves_links_with_a_renumbered_device() {
+    let tmp = TempDir::new().unwrap();
+    let r1 = tmp.path().join("r1");
+    let r2 = tmp.path().join("r2");
+    fs::create_dir_all(&r1).unwrap();
+    fs::create_dir_all(&r2).unwrap();
+    fs::write(r1.join("a.txt"), b"AAAA\n").unwrap();
+    fs::hard_link(r1.join("a.txt"), r2.join("b.txt")).unwrap();
+
+    let db = tmp.path().join("test.db");
+    let report = tmp.path().join("report.txt");
+    let scan = run(&[
+        "scan",
+        r1.to_str().unwrap(),
+        r2.to_str().unwrap(),
+        "--db",
+        db.to_str().unwrap(),
+    ]);
+    assert!(scan.status.success(), "scan failed: {}", stderr(&scan));
+
+    // The volume mounted under a new number; both rows still name the old one.
+    let pool = open_db(&db, false).await;
+    sqlx::query("UPDATE hashes SET dev = dev + 1")
+        .execute(&pool)
+        .await
+        .unwrap();
+    pool.close().await;
+
+    // Rescan one root only: the link in the other has to move with it.
+    let rescan = run(&[
+        "scan",
+        r1.to_str().unwrap(),
+        "--db",
+        db.to_str().unwrap(),
+        "--output-file",
+        report.to_str().unwrap(),
+    ]);
+    assert!(
+        rescan.status.success(),
+        "rescan failed: {}",
+        stderr(&rescan)
+    );
+
+    let text = fs::read_to_string(&report).unwrap();
+    assert!(
+        text.contains("Duplicate groups: 0"),
+        "one object reached by two names is not a duplicate:\n{text}"
+    );
+
+    let pool = open_db(&db, false).await;
+    let identities: Vec<(i64, i64)> = sqlx::query_as("SELECT DISTINCT dev, ino FROM hashes")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    pool.close().await;
+    assert_eq!(
+        identities.len(),
+        1,
+        "both paths must carry the identity the rescan saw: {identities:?}"
+    );
+}
+
 /// `clear` is the only irreversible command, so it must never run on the
 /// strength of a question nobody answered. A non-interactive stdin (a script, a
 /// cron job, this test harness) cannot be prompted, so the command has to fail

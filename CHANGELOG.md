@@ -5,6 +5,17 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- A renumbered device now moves every path of an object together, not only the
+  path being rescanned. A hard link outside the scanned root kept the stale
+  number, so rescanning one root split one object into two copies and claimed
+  space that deleting the link would not free. A changed inode still updates
+  only its own row: the path was replaced, and its other links point at the old
+  object.
+
 ## [0.9.2] — 2026-12-20
 
 ### Fixed

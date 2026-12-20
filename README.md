@@ -227,10 +227,12 @@ Windows the volume serial number and file index are read from a
 exFAT synthesize one, and a synthesized value can move — identity falls back to
 the path, and hard links on such a volume may be reported as duplicates.
 
-Identity is refreshed whenever a rescan finds it stale. A volume mounted again
-can report a different device number, and without that refresh a hard link
-created after the change would be stored with the new number while the original
-kept the old one — the same object counted as two copies.
+Identity is refreshed whenever a rescan finds it stale. A device renumber moves
+every path of the object at once, including links outside the scanned root; a
+changed inode is a replaced file and only moves its own row. A volume mounted
+again can report a different device number, and without that refresh a hard
+link created after the change would be stored with the new number while the
+original kept the old one — the same object counted as two copies.
 
 ## How it works
 
@@ -288,8 +290,8 @@ Where a platform cannot report which filesystem a file is on, entries are never
 pruned, since there would be no way to tell a deletion from an unmount. That
 also covers entries recorded by sdoppia 0.8 and earlier on Windows, where the
 volume was not stored. A rescan fills it in: a cache hit refreshes an identity
-that differs from the one on disk, without rehashing, so the next scan prunes
-those entries:
+that differs from the one on disk, without rehashing, and the prune that
+follows can then remove those entries:
 
 ```shell
 sdoppia scan ~/Documents --prune
